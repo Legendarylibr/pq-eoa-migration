@@ -83,13 +83,13 @@ k1 is one more hybrid transaction whose only call is `setDelegate(PQOnlyAccountL
 | `contracts/devnet/` | `Frame.sol`, `PQAccountLogic.sol`, `PQOnlyAccountLogic.sol` — compile with the fork |
 | `contracts/draft/` | the same three, for the current text |
 | `solc/` | the build script and patch for the EIP-8141 solc fork |
-| `test/` | 51 tests, both revisions |
+| `test/` | 54 tests: the encoder against the EIP's vectors, the claim codec, the constraints, the interpreter, and the signer against the leanSPHINCS known answer |
 
 ## Run
 
 ```sh
 npm install
-npm test                        # 51 tests, both revisions
+npm test                        # 54 tests, both revisions
 
 ./solc/build.sh                 # the EIP-8141 solc fork + hegota.patch -> bin/solc (~15 min)
 npm run compile:devnet          # compiles both devnet contracts

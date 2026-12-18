@@ -29,21 +29,35 @@ export type LeanKey = {
   claimKey: Hex;
 };
 
+/** The 36-byte public key a secret key derives, `PK.seed || PK.root`. */
+export function publicKeyOf(secretKey: Hex): Hex {
+  return run(['pubkey'], secretKey) as Hex;
+}
+
+/** Signs a 36-byte message. `sign` wraps this for the 32-byte digests transactions use. */
+export function signMessage(secretKey: Hex, message: Hex): Hex {
+  return run(['sign', message], secretKey) as Hex;
+}
+
+export function verifyMessage(publicKey: Hex, message: Hex, signature: Hex): boolean {
+  try {
+    return run(['verify', publicKey, message, signature]) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function generateKey(): LeanKey {
   const secretKey = toHex(randomBytes(32));
-  const publicKey = run(['pubkey'], secretKey) as Hex;
+  const publicKey = publicKeyOf(secretKey);
   return { secretKey, publicKey, claimKey: keccak256(publicKey) };
 }
 
 /** Signs a 32-byte digest. The scheme signs 36 bytes, so the digest is padded with four zero bytes. */
 export function sign(key: LeanKey, digest: Hex): Hex {
-  return run(['sign', concat([digest, '0x00000000'])], key.secretKey) as Hex;
+  return signMessage(key.secretKey, concat([digest, '0x00000000']));
 }
 
 export function verify(publicKey: Hex, digest: Hex, signature: Hex): boolean {
-  try {
-    return run(['verify', publicKey, concat([digest, '0x00000000']), signature]) === 'true';
-  } catch {
-    return false;
-  }
+  return verifyMessage(publicKey, concat([digest, '0x00000000']), signature);
 }

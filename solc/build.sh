@@ -44,6 +44,10 @@ else
   echo "error: hegota.patch does not apply to $src" >&2; exit 1
 fi
 
+# The fork vendors its dependencies as submodules, and solc's cmake initializes them during
+# configure. range-v3 has to be there before that, because the patch below edits it.
+git submodule update --init --depth 1 deps/range-v3 deps/fmtlib deps/nlohmann-json
+
 # The vendored range-v3 predates the current libc++, which no longer defines
 # _LIBCPP_TEMPLATE_VIS, so meta/meta_fwd.hpp fails to compile with it (macOS ships libc++).
 # That macro is only used in range-v3's libc++ branch, so patching it is inert under libstdc++.

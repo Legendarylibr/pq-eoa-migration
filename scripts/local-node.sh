@@ -19,6 +19,8 @@ dir=$root/.local-node
 ethrex_commit=df3370366b7f593e914e5805b511837f57c3e2e0
 ethrex=${ETHREX_BIN:-$(cd "$root/.." && pwd)/ethrex/target/release/ethrex}
 port=${PORT:-8545}
+# The engine API port defaults to 8551, which a second node on the same machine would already hold.
+authrpc_port=${AUTHRPC_PORT:-$((port + 1))}
 pidfile=$dir/ethrex.pid
 
 case "${1:-start}" in
@@ -42,7 +44,9 @@ fi
 [ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null || true
 rm -rf "$dir/data"
 nohup "$ethrex" --dev --network "$dir/genesis.json" \
-  --http.addr 127.0.0.1 --http.port "$port" --datadir "$dir/data" >"$dir/ethrex.log" 2>&1 &
+  --http.addr 127.0.0.1 --http.port "$port" \
+  --authrpc.addr 127.0.0.1 --authrpc.port "$authrpc_port" \
+  --datadir "$dir/data" >"$dir/ethrex.log" 2>&1 &
 echo $! > "$pidfile"
 
 for _ in $(seq 60); do

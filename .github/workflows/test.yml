@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      # The 51 tests need no toolchain: they cover the encoder, the claim codec, the constraints and
-      # the interpreter. Building solc, compiling the contracts and running the local chain are the
-      # steps the README documents, and they need cmake, Boost and a Rust toolchain.
+      # The 54 tests need no toolchain: they cover the encoder, the claim codec, the constraints, the
+      # interpreter and the signer's known answer. Building solc, compiling the contracts and running
+      # the local chain are the steps the README documents, and they need cmake, Boost and Rust.
       - run: npm test

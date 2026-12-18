@@ -34,7 +34,7 @@ export type Limits = {
  * 120 bytes for a new account (183,600). The register frame writes one slot, and a SENDER frame that
  * creates an account pays for it, so the state limits leave room for both.
  */
-export const DEFAULT_LIMITS: Limits = {
+const DEFAULT_LIMITS: Limits = {
   verify: 10_000n,
   setDelegate: 30_000n,
   register: 60_000n,

@@ -13,11 +13,10 @@
  *           itself (EIP-12932). No released compiler implements this revision.
  */
 import { concat, keccak256, pad, type Hex } from 'viem';
-import { Mode, signingPreimage, type ClaimFormat, type Frame, type FrameTx } from './frametx.ts';
+import { encodeClaim, encodeProofFrame, Mode, signingPreimage, type ClaimFormat, type Frame, type FrameTx } from './frametx.ts';
 import { sigHash40 } from './sighash.ts';
 import { Selector, ZERO_MSG_32, ZERO_MSG_40 } from './claims.ts';
 
-export const ENTRY_POINT: Hex = '0x00000000000000000000000000000000000000aa';
 export const SECP256K1_VERIFIER: Hex = '0x00000000000000000000000000000000000081a1';
 export const LEANSPHINCS_VERIFIER: Hex = '0x00000000000000000000000000000000000081a3';
 
@@ -49,8 +48,8 @@ export type Revision = {
  * access to it: 3,000 + 100 for secp256k1, 21,200 + 100 for leanSPHINCS. A frame that declares less
  * has its claim rejected before the verifier even runs.
  */
-export const K1_PROOF_GAS = 3_100n;
-export const PQ_PROOF_GAS = 21_300n;
+const K1_PROOF_GAS = 3_100n;
+const PQ_PROOF_GAS = 21_300n;
 
 const proofFrame = (verifier: Hex, data: Hex, gas: bigint): Frame => ({
   mode: Mode.PROOF,
@@ -82,14 +81,12 @@ export const draft: Revision = {
   name: 'draft',
   claimFormat: 'length-prefixed',
   sigHash: (tx) => sigHash40(tx),
-  k1Claim: (address) => concat(['0x2020', pad(address, { size: 32 }), ZERO_MSG_32]),
-  pqClaim: (pk) => concat(['0x2828', pk, ZERO_MSG_40]),
+  k1Claim: (address) => encodeClaim(pad(address, { size: 32 }), ZERO_MSG_32),
+  pqClaim: (pk) => encodeClaim(pk, ZERO_MSG_40),
   storedKey: (pk) => pk,
   registerCalldata: (pk) => concat([Selector.register, pk]),
-  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, concat([concat(['0x2020', pad(address, { size: 32 }), ZERO_MSG_32]), proof]), K1_PROOF_GAS),
-  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, concat([concat(['0x2828', pk, ZERO_MSG_40]), signature]), PQ_PROOF_GAS),
+  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, encodeProofFrame(pad(address, { size: 32 }), ZERO_MSG_32, proof), K1_PROOF_GAS),
+  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, encodeProofFrame(pk, ZERO_MSG_40, signature), PQ_PROOF_GAS),
   pkBytes: 40,
   sigBytes: 6_772,
 };
-
-export const revisions = { devnet, draft } as const;

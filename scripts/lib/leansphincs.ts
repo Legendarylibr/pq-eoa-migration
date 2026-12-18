@@ -11,9 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { concat, keccak256, toHex, type Hex } from 'viem';
 
-export const PUBLIC_KEY_BYTES = 36;
 export const SIGNATURE_BYTES = 5_646;
-export const PROOF_BYTES = PUBLIC_KEY_BYTES + SIGNATURE_BYTES;
 
 const bin = new URL('../../bin/leansphincs', import.meta.url).pathname;
 

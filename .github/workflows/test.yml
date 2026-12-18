@@ -1,0 +1,20 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      # The 51 tests need no toolchain: they cover the encoder, the claim codec, the constraints and
+      # the interpreter. Building solc, compiling the contracts and running the local chain are the
+      # steps the README documents, and they need cmake, Boost and a Rust toolchain.
+      - run: npm test

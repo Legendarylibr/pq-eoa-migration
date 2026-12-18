@@ -11,18 +11,12 @@
  * with 32 <= k, m <= 64. A `msg` of exactly 32 or 40 zero bytes stands for the signature hash of
  * that length, so a signer never has to know the hash before signing.
  *
- * The signature hash is SHAKE256(preimage, 40) over the transaction with every PROOF frame's proof
- * replaced by its length. The 32-byte hash is its first 32 bytes. This module computes the 40-byte
- * hash; the 32-byte one is `sigHash(tx).slice(0, 34)`.
- *
- * The two protocol verifiers this repo uses:
- *   SECP256K1_VERIFIER   0x81a1  proof `v (1) || r (32) || s (32)`, key = signer address
- *   LEANSPHINCS_VERIFIER 0x81a3  proof `pk (40) || signature (6772)`, key = keccak256(pk),
- *                                message = msg || 0x00000000 (the scheme signs 40-byte messages)
+ * The signature hash is computed in `sighash.ts`; the claim layout and the verifier addresses of
+ * each revision live in `revision.ts`.
  */
 import { concat, fromRlp, keccak256, toRlp, type Hex } from 'viem';
 
-export const FRAME_TX_TYPE: Hex = '0x06';
+const FRAME_TX_TYPE: Hex = '0x06';
 
 /** Frame modes. */
 export const Mode = { DEFAULT: 0, VERIFY: 1, SENDER: 2, PROOF: 3 } as const;
@@ -33,21 +27,9 @@ export const Scope = { NONE: 0, PAYMENT: 1, EXECUTION: 2, EXECUTION_AND_PAYMENT:
 /** Flag bit 2: this frame and the next succeed together or revert together. */
 export const ATOMIC_BATCH_FLAG = 0x04;
 
-/** Protocol verifier addresses (provisional devnet assignments). */
-export const SECP256K1_VERIFIER: Hex = '0x00000000000000000000000000000000000081a1';
-export const LEANSPHINCS_VERIFIER: Hex = '0x00000000000000000000000000000000000081a3';
-
 /** Default-code set-delegate operation: selector || 20-byte delegate. */
 export const SET_DELEGATE_SELECTOR: Hex = '0xca5eb5e1';
 export const SET_DELEGATE_DATA_LENGTH = 24;
-
-/** leanSPHINCS parameters of the current draft (EIP-12932): 40-byte public key, 6772-byte signature. */
-export const LEANSPHINCS_PK_BYTES = 40;
-export const LEANSPHINCS_SIG_BYTES = 6772;
-
-/** A zero `msg` of this length stands for the signature hash of the same length. */
-export const SIG_HASH_LEN_40 = 40;
-export const SIG_HASH_LEN_32 = 32;
 
 /**
  * Claim layout. `length-prefixed` is the current draft: `k || m || key || msg`. `fixed64` is what
@@ -55,7 +37,7 @@ export const SIG_HASH_LEN_32 = 32;
  * no length bytes. It exists here to check this encoder against the EIP's published test vectors.
  */
 export type ClaimFormat = 'length-prefixed' | 'fixed64';
-export const PROOF_CLAIM_LENGTH = 64;
+const PROOF_CLAIM_LENGTH = 64;
 
 export type Frame = {
   mode: number;
@@ -82,18 +64,6 @@ export type FrameTx = {
   maxPriorityFee: bigint;
   blobHashes: Hex[];
 };
-
-/** Build a frame with the fields a PROOF, VERIFY or SENDER frame needs. */
-export function frame(f: Partial<Frame> & { mode: number; data: Hex }): Frame {
-  return {
-    flags: 0,
-    target: null,
-    gas: 0n,
-    stateGas: 0n,
-    value: 0n,
-    ...f,
-  };
-}
 
 // ---- byte helpers ----
 

@@ -209,6 +209,8 @@ Not verified here:
 
 ## License
 
-MIT. `scripts/lib/frametx.ts`, `tools/leansphincs/` and `solc/build.sh` with `solc/hegota.patch` come
-from [pq-frames](https://github.com/rahul-kothari/pq-frames) (MIT), whose encoder is checked against
-the same vectors; the patch is GPL-3.0 like Solidity.
+MIT — see [LICENSE](LICENSE). Third-party material keeps its own terms, listed there:
+`scripts/lib/frametx.ts`, `tools/leansphincs/` and `solc/build.sh` come from
+[pq-frames](https://github.com/rahul-kothari/pq-frames) (MIT), whose encoder is checked against the
+same vectors; `solc/hegota.patch` is GPL-3.0 like Solidity, since it modifies the compiler; and
+`test/vectors/` holds the EIP-8141 test vectors from `ethereum/EIPs` (CC0).

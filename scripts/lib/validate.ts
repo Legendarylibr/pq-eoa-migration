@@ -6,7 +6,7 @@
  * The constraints are the same in both revisions; only the claim layout and the signature hash
  * differ, and both come from the `Revision`.
  */
-import { concat, type Hex } from 'viem';
+import type { Hex } from 'viem';
 import {
   ATOMIC_BATCH_FLAG,
   claimLength,
@@ -160,17 +160,3 @@ export function validateHybrid(tx: FrameTx, opts: { revision: Revision; pk: Hex;
   return errors;
 }
 
-/** Every claim a transaction proves, as `verifier -> [claim]`. */
-export function claimsOf(tx: FrameTx, revision: Revision): Map<string, Hex[]> {
-  const out = new Map<string, Hex[]>();
-  for (const f of tx.frames) {
-    if (f.mode !== Mode.PROOF) continue;
-    const list = out.get((f.target ?? '').toLowerCase()) ?? [];
-    list.push(claimOf(f, revision.claimFormat));
-    out.set((f.target ?? '').toLowerCase(), list);
-  }
-  return out;
-}
-
-/** The calldata of a call, for the tests that build frames by hand. */
-export const calldata = (selector: Hex, arg: Hex): Hex => concat([selector, arg]);

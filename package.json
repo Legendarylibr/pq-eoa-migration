@@ -4,6 +4,20 @@
   "type": "module",
   "description": "In-place ECDSA -> post-quantum migration for existing Ethereum accounts: EIP-8141 frame transactions, EIP-7851 set-delegate, hybrid secp256k1 AND leanSPHINCS authorization",
   "license": "MIT",
+  "author": "Legendarylibr",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Legendarylibr/pq-eoa-migration.git"
+  },
+  "keywords": [
+    "ethereum",
+    "eip-8141",
+    "frame-transaction",
+    "post-quantum",
+    "leansphincs",
+    "eip-7851",
+    "account-abstraction"
+  ],
   "engines": {
     "node": ">=22.18"
   },

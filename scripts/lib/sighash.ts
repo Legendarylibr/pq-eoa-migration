@@ -12,7 +12,7 @@ import type { Hex } from 'viem';
 import { signingPreimage, type ClaimFormat, type FrameTx } from './frametx.ts';
 
 /** SHAKE256(preimage, outLen). */
-export function shake256(preimage: Uint8Array, outLen: number): Uint8Array {
+function shake256(preimage: Uint8Array, outLen: number): Uint8Array {
   return new Uint8Array(createHash('shake256', { outputLength: outLen }).update(preimage).digest());
 }
 

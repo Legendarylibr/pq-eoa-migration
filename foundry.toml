@@ -1,0 +1,8 @@
+# The Solidity in contracts/ is a reference implementation of the current EIP-8141 revision:
+# length-prefixed claims and HASCLAIM(verifier, offset, length). No released compiler implements that
+# revision, so `forge build` reports the five frame instructions as unknown Yul builtins and nothing
+# else. `forge fmt` parses and formats the sources, which is the check available today.
+[profile.default]
+src = "contracts"
+out = "out"
+libs = []

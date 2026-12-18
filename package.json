@@ -1,0 +1,16 @@
+{
+  "name": "pq-eoa-migration",
+  "private": true,
+  "type": "module",
+  "description": "In-place ECDSA -> post-quantum migration for existing Ethereum accounts: EIP-8141 frame transactions, EIP-7851 set-delegate, hybrid secp256k1 AND leanSPHINCS auth",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "viem": "^2.57.10"
+  }
+}

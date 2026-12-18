@@ -114,16 +114,27 @@ ETHREX_BIN=$PWD/ethrex/target/release/ethrex npm run node:start
 npm run test:local
 ```
 
-It deploys both implementations, takes an existing EOA that holds assets and has no code, and then:
+It deploys both implementations, takes an existing EOA that holds assets and has no code, and runs
+eleven steps — the happy path and the failure modes around it:
 
-1. **Migrates it** in one frame transaction signed by the old key for the last time, and checks that
-   the account's code became `0xef0101 || PQAccountLogic` and that `ownerKey` holds `keccak256(pk)`.
-2. **Sends a hybrid transaction** — both claims, a 0.001 ETH transfer — and checks the payee's
-   balance.
-3. **Sends one without the secp256k1 claim** and checks the node rejects it.
-4. **Drops the secp256k1 half** by re-delegating to `PQOnlyAccountLogic`, then sends a transaction
-   with no secp256k1 claim at all.
-5. **Verifies the signature** with the leanSPHINCS verifier, over the transaction's signature hash.
+1. **A migration whose batch fails.** The register frame names a key the transaction does not prove,
+   so it reverts and the batch rolls back: the account still has no code, its ECDSA key can still
+   send a transaction, and the nonce moved 0 → 1 — the attempt cost gas and can be retried.
+2. **The migration**, in one frame transaction signed by the old key for the last time: the code
+   becomes `0xef0101 || PQAccountLogic`, `ownerKey` holds `keccak256(pk)`, and the ECDSA key can no
+   longer originate a transaction.
+3. **A hybrid transaction** — both claims, a 0.001 ETH transfer — and the payee's balance moves.
+4. **One without the secp256k1 claim**, which the node rejects.
+5. **`register` from a transaction the account did not send.** An attacker's own frame transaction
+   calls the victim's account with `register(attackerKey)`; the frame reverts and the registered key
+   is unchanged.
+6. **Dropping the secp256k1 half** by re-delegating to `PQOnlyAccountLogic`, then a transaction with
+   no secp256k1 claim at all.
+7. **A migration to a delegate with no code.** The batch is atomic but it only rolls back a
+   *failure*: the register call succeeds against empty code, so the batch commits and the account is
+   ECDSA-disabled with no key — it cannot even be read. This is the failure mode the EIP warns about,
+   and the reason a wallet must deploy and check its delegate before building the transaction.
+8. **The signature**, re-checked with the leanSPHINCS verifier over the signature hash.
 
 The migration's five frames all succeed, and the account ends up delegated with the key registered:
 
@@ -146,6 +157,11 @@ Three things the run taught, all of them now enforced in the builders and the va
   `receive()` and approves nothing.
 - **The fee budget is part of the transaction**, so it must be set before the signature hash is
   computed. Setting `max_fee` afterwards invalidates every claim.
+
+One client behaviour worth knowing when reading the receipts: ethrex reports a frame transaction in
+which *any* frame failed with transaction status 0, even though the transaction itself is valid, the
+payer paid, and the frames that succeeded keep their statuses. The step above that expects a failed
+frame therefore asserts on the frame status and on the state, not on the transaction status.
 
 ## What is verified, and what is not
 

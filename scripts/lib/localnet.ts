@@ -11,14 +11,17 @@ import { createPublicClient, createWalletClient, defineChain, http, type Abi, ty
 import { privateKeyToAccount } from 'viem/accounts';
 
 /**
- * The first two of ethrex's public test keys (`fixtures/keys/private_keys_l1.txt`). The dev genesis
- * funds both with 1,000,000 ETH, which matters: the node's mempool simulation reads the state at the
+ * The first four of ethrex's public test keys (`fixtures/keys/private_keys_l1.txt`). The dev genesis
+ * funds each with 1,000,000 ETH, which matters: the node's mempool simulation reads the state at the
  * canonical head, and an account funded by a transaction a moment earlier is not always visible to
- * it yet.
+ * it yet. [0] pays for the setup, [1] is the account that migrates, [2] is the one that gets
+ * bricked, [3] is a payee and the empty delegate.
  */
-export const DEV_KEYS: [Hex, Hex] = [
+export const DEV_KEYS: [Hex, Hex, Hex, Hex] = [
   '0x941e103320615d394a55708be13e45994c7d93b932b064dbcb2b511fe3254e2e',
   '0xbcdf20249abf0ed6d944c0288fad489e33f66b3960d9e6229c1cd214ed3bbe31',
+  '0x39725efee3fb28614de3bacaffe4cc4bd8c436257e2c8bb887c4b5c4be45e76d',
+  '0x53321db7c1e331d93a11a41d16f004d7ff63972ec8ec7c25db329728ceeb1710',
 ];
 const DEV_KEY: Hex = DEV_KEYS[0];
 const EVM_VERSION = 'osaka+eip8141+eip7851';

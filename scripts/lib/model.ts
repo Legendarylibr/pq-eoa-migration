@@ -100,6 +100,7 @@ export function simulate(tx: FrameTx, account: Account, impls: Impls, revision: 
         state.trace.push(`${at}: default code approved scope ${allowed}`);
         return;
       }
+      if (f.data.toLowerCase() !== Selector.verify.toLowerCase()) fail(`${at}: the account's VERIFY frame must call verify()`);
       if (lower(impl) === lower(impls.hybrid)) {
         if (!hasClaim(tx.frames, SECP256K1_VERIFIER, revision.k1Claim(account.address), sigHash, format)) {
           fail(`${at}: hybrid account found no secp256k1 claim for itself`);

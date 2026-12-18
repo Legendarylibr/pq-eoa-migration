@@ -99,6 +99,54 @@ forge fmt --check contracts/    # both revisions parse
 `solc/build.sh` needs cmake, a C++20 compiler and Boost ≥ 1.83. On macOS it also patches the
 vendored range-v3, which predates the current libc++.
 
+## Run it on a local chain
+
+`scripts/migrate-local.ts` does the whole thing against a real node — ethrex at its hegota-devnet-0
+branch, in dev mode, over the devnet's genesis — with no simulation in the path: the node validates
+every claim, the default code performs the set-delegate operation, and the account's code and storage
+are read back from the chain.
+
+```sh
+git clone --depth 1 -b hegota-devnet-0 https://github.com/lambdaclass/ethrex
+(cd ethrex && cargo build --release -p ethrex)      # ~15 min
+ETHREX_BIN=$PWD/ethrex/target/release/ethrex npm run node:start
+./tools/leansphincs/build.sh                        # the leanSPHINCS signer
+npm run test:local
+```
+
+It deploys both implementations, takes an existing EOA that holds assets and has no code, and then:
+
+1. **Migrates it** in one frame transaction signed by the old key for the last time, and checks that
+   the account's code became `0xef0101 || PQAccountLogic` and that `ownerKey` holds `keccak256(pk)`.
+2. **Sends a hybrid transaction** — both claims, a 0.001 ETH transfer — and checks the payee's
+   balance.
+3. **Sends one without the secp256k1 claim** and checks the node rejects it.
+4. **Drops the secp256k1 half** by re-delegating to `PQOnlyAccountLogic`, then sends a transaction
+   with no secp256k1 claim at all.
+5. **Verifies the signature** with the leanSPHINCS verifier, over the transaction's signature hash.
+
+The migration's five frames all succeed, and the account ends up delegated with the key registered:
+
+```
+migration: success, gas used 535958, payer 0x8943…
+  frame 0: status 1, execution gas 3100     k1 claim
+  frame 1: status 1, execution gas 21300    leanSPHINCS claim
+  frame 2: status 1, execution gas 100      default code: VERIFY, APPROVE(3)
+  frame 3: status 1, execution gas 9100     set-delegate: 0xef0101 || PQAccountLogic
+  frame 4: status 1, execution gas 15685    register(keccak256(pk))
+```
+
+Three things the run taught, all of them now enforced in the builders and the validator:
+
+- **A proof frame's `limits.execution` must cover the verifier's cost plus the frame's warm access**
+  (3,100 for secp256k1, 21,300 for leanSPHINCS). A frame that declares less has its claim rejected
+  before the verifier runs.
+- **A coded account's VERIFY frame must call `verify()`.** Empty data reaches the default code, which
+  is for an account *without* code; with code it dispatches to the contract, and empty calldata hits
+  `receive()` and approves nothing.
+- **The fee budget is part of the transaction**, so it must be set before the signature hash is
+  computed. Setting `max_fee` afterwards invalidates every claim.
+
 ## What is verified, and what is not
 
 Verified here:
@@ -112,18 +160,28 @@ Verified here:
   the two claims, `register` from a transaction the account did not send, and the k1 drop.
 - **The devnet contracts compile** with the fork built by `solc/build.sh`
   (`--evm-version osaka+eip8141+eip7851`).
+- **The whole flow runs on a real node** (`scripts/migrate-local.ts`): the migration's five frames
+  succeed, the account's code becomes `0xef0101 || PQAccountLogic` with the key registered, a hybrid
+  transfer moves ETH, a transaction without the secp256k1 claim is rejected, the k1 half is dropped
+  by re-delegating, and a leanSPHINCS-only transaction then sends with no secp256k1 claim at all.
+  Every claim in those transactions was checked by the node, not by this repo.
 
 Not verified here:
 
-- **Nothing has been run on a chain.** No node, no devnet, no transaction sent. The interpreter is a
-  model of the frames, not an EVM.
+- **The draft revision cannot be run.** The local chain runs the devnet's rules, so
+  `scripts/migrate-local.ts` exercises the `devnet` revision only; the `draft` revision is covered by
+  the tests and the interpreter, and no chain implements it.
+- **The local node's mempool policy is stricter than consensus.** Its validation-prefix simulation
+  reads the state at the canonical head, so an account funded by a transaction a moment earlier can
+  still read as empty and the transaction is rejected — which is why the test uses an account the
+  genesis already funds. The same transaction executes fine in ethrex's own VM.
 - **The draft contracts cannot be compiled** by any released compiler; `forge build` reports the five
   frame instructions as unknown Yul builtins and nothing else.
-- Signature verification itself. The interpreter starts from the point where the protocol has checked
-  every claim; the signers (leanSPHINCS, secp256k1) are out of scope.
-- Whether hegota-devnet-0's default code implements the set-delegate operation. The revision it runs
-  specifies it (`4ac9c0fd`, "Set-delegate operation"), and the fork's `hegota.patch` provides the
-  opcodes, but nothing here has exercised it on the node.
+- **Nothing has run on the public devnet.** The chain is a local one-node chain running the same
+  client at the same branch, over the devnet's genesis.
+- **The reference interpreter does not verify signatures.** It starts from the point where the
+  protocol has checked every claim; the signers (leanSPHINCS, secp256k1) are out of scope there. The
+  local run does exercise them — the node verified every claim.
 
 ## Divergences worth knowing
 
@@ -151,6 +209,6 @@ Not verified here:
 
 ## License
 
-MIT. `scripts/lib/frametx.ts` is adapted from [pq-frames](https://github.com/rahul-kothari/pq-frames)
-(MIT), whose encoder is checked against the same vectors; `solc/build.sh` and `solc/hegota.patch` come
-from the same repo, and the patch is GPL-3.0 like Solidity.
+MIT. `scripts/lib/frametx.ts`, `tools/leansphincs/` and `solc/build.sh` with `solc/hegota.patch` come
+from [pq-frames](https://github.com/rahul-kothari/pq-frames) (MIT), whose encoder is checked against
+the same vectors; the patch is GPL-3.0 like Solidity.

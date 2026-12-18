@@ -29,11 +29,16 @@ export type Limits = {
   state: bigint;
 };
 
+/**
+ * Frame gas limits. State gas is 1,530 per new state byte: 64 bytes for a new storage slot (97,920),
+ * 120 bytes for a new account (183,600). The register frame writes one slot, and a SENDER frame that
+ * creates an account pays for it, so the state limits leave room for both.
+ */
 export const DEFAULT_LIMITS: Limits = {
   verify: 10_000n,
   setDelegate: 30_000n,
   register: 60_000n,
-  state: 100_000n,
+  state: 200_000n,
 };
 
 export type MigrationParams = {

@@ -3,3 +3,8 @@ out/
 cache/
 bin/
 solc/.work/
+tools/leansphincs/.work/
+tools/leansphincs/target/
+.local-node/
+jwt.hex
+keys/

@@ -1,0 +1,15 @@
+[package]
+name = "leansphincs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Key, sign and verify with leanSPHINCS as hegota-devnet-0 verifies it (leanVM lean_sphincs at c61a17c4)"
+license = "MIT"
+
+[dependencies]
+# Fetched by build.sh: leanVM at commit c61a17c4349fc810cb3715cf6d7ae71a871da365, the commit ethrex links for
+# hegota-devnet-0 (release bindings-v0.23.0-beta.3).
+lean_sphincs = { path = ".work/leanVM/crates/lean_sphincs" }
+
+[profile.release]
+opt-level = 3

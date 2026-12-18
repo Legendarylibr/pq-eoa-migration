@@ -44,6 +44,14 @@ export type Revision = {
   sigBytes: number;
 };
 
+/**
+ * A proof frame's `limits.execution` must cover the verifier's own cost plus the frame's warm
+ * access to it: 3,000 + 100 for secp256k1, 21,200 + 100 for leanSPHINCS. A frame that declares less
+ * has its claim rejected before the verifier even runs.
+ */
+export const K1_PROOF_GAS = 3_100n;
+export const PQ_PROOF_GAS = 21_300n;
+
 const proofFrame = (verifier: Hex, data: Hex, gas: bigint): Frame => ({
   mode: Mode.PROOF,
   flags: 0,
@@ -63,8 +71,8 @@ export const devnet: Revision = {
   pqClaim: (storedKey) => concat([storedKey, ZERO_MSG_32]),
   storedKey: (pk) => keccak256(pk),
   registerCalldata: (pk) => concat([Selector.register32, keccak256(pk)]),
-  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, concat([pad(address, { size: 32 }), ZERO_MSG_32, proof]), 3_000n),
-  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, concat([keccak256(pk), ZERO_MSG_32, pk, signature]), 25_000n),
+  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, concat([pad(address, { size: 32 }), ZERO_MSG_32, proof]), K1_PROOF_GAS),
+  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, concat([keccak256(pk), ZERO_MSG_32, pk, signature]), PQ_PROOF_GAS),
   pkBytes: 36,
   sigBytes: 5_646,
 };
@@ -78,8 +86,8 @@ export const draft: Revision = {
   pqClaim: (pk) => concat(['0x2828', pk, ZERO_MSG_40]),
   storedKey: (pk) => pk,
   registerCalldata: (pk) => concat([Selector.register, pk]),
-  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, concat([concat(['0x2020', pad(address, { size: 32 }), ZERO_MSG_32]), proof]), 3_000n),
-  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, concat([concat(['0x2828', pk, ZERO_MSG_40]), signature]), 25_000n),
+  k1ProofFrame: (address, proof) => proofFrame(SECP256K1_VERIFIER, concat([concat(['0x2020', pad(address, { size: 32 }), ZERO_MSG_32]), proof]), K1_PROOF_GAS),
+  pqProofFrame: (pk, signature) => proofFrame(LEANSPHINCS_VERIFIER, concat([concat(['0x2828', pk, ZERO_MSG_40]), signature]), PQ_PROOF_GAS),
   pkBytes: 40,
   sigBytes: 6_772,
 };

@@ -18,6 +18,7 @@ import {
   type Frame,
   type FrameTx,
 } from './frametx.ts';
+import { Selector } from './claims.ts';
 import type { Revision } from './revision.ts';
 
 const MAX_FRAMES = 64;
@@ -150,7 +151,11 @@ export function validateHybrid(tx: FrameTx, opts: { revision: Revision; pk: Hex;
   }
   if (rest.length !== opts.calls + 1) errors.push(`hybrid: expected ${opts.calls + 1} frames after the proofs, got ${rest.length}`);
   if (rest[0]?.mode !== Mode.VERIFY) errors.push('hybrid: the frame after the proofs must be the VERIFY frame');
-  else if ((rest[0].flags & 0x03) !== Scope.EXECUTION_AND_PAYMENT) errors.push('hybrid: the VERIFY frame must allow execution and payment');
+  else {
+    if ((rest[0].flags & 0x03) !== Scope.EXECUTION_AND_PAYMENT) errors.push('hybrid: the VERIFY frame must allow execution and payment');
+    if (!same(rest[0].target, tx.sender)) errors.push('hybrid: the VERIFY frame must target the account');
+    if (rest[0].data.toLowerCase() !== Selector.verify.toLowerCase()) errors.push('hybrid: the VERIFY frame must call verify()');
+  }
   if (rest.slice(1).some((f) => f.mode !== Mode.SENDER)) errors.push('hybrid: every frame after VERIFY must be a SENDER frame');
   return errors;
 }

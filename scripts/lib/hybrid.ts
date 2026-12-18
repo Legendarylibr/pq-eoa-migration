@@ -39,7 +39,7 @@ export type HybridParams = {
 export function buildHybridTx(p: HybridParams): FrameTx {
   const verify = p.limits?.verify ?? 60_000n;
   const call = p.limits?.call ?? 200_000n;
-  const state = p.limits?.state ?? 200_000n;
+  const state = p.limits?.state ?? 400_000n;
   const senderFrames: Frame[] = p.calls.map((c) => ({
     mode: Mode.SENDER,
     flags: 0,
@@ -57,7 +57,9 @@ export function buildHybridTx(p: HybridParams): FrameTx {
     frames: [
       ...(p.k1Proof ? [p.revision.k1ProofFrame(p.sender, p.k1Proof)] : []),
       p.revision.pqProofFrame(p.pk, p.pqSignature),
-      { mode: Mode.VERIFY, flags: Scope.EXECUTION_AND_PAYMENT, target: p.sender, gas: verify, stateGas: state, value: 0n, data: '0x' },
+      // The account has code, so its VERIFY frame calls it. Empty data would reach the default
+      // code, which is for an account without code — and would never run `verify()`.
+      { mode: Mode.VERIFY, flags: Scope.EXECUTION_AND_PAYMENT, target: p.sender, gas: verify, stateGas: state, value: 0n, data: Selector.verify },
       ...senderFrames,
     ],
     maxFee: p.fees.maxFee,

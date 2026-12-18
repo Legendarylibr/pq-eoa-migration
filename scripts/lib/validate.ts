@@ -2,6 +2,9 @@
  * The static validity constraints of EIP-8141, plus the invariants this scheme's two transactions
  * must satisfy. Everything here is decidable from the transaction alone, so a builder can check a
  * transaction before it signs it.
+ *
+ * The constraints are the same in both revisions; only the claim layout and the signature hash
+ * differ, and both come from the `Revision`.
  */
 import { concat, type Hex } from 'viem';
 import {
@@ -15,7 +18,7 @@ import {
   type Frame,
   type FrameTx,
 } from './frametx.ts';
-import { k1Claim, pqClaim, Selector } from './claims.ts';
+import type { Revision } from './revision.ts';
 
 const MAX_FRAMES = 64;
 const APPROVE_SCOPE_MASK = 0x03;
@@ -23,17 +26,17 @@ const byteLength = (h: Hex): number => (h.length - 2) / 2;
 const same = (a: Hex | null, b: Hex | null): boolean => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
 
 /** A frame's claim, or null when its data is not a claim at all. `validateFrameTx` reports the latter. */
-const claimOrNull = (f: Frame | undefined): Hex | null => {
+const claimOrNull = (f: Frame | undefined, revision: Revision): Hex | null => {
   if (!f || f.mode !== Mode.PROOF) return null;
   try {
-    return claimOf(f);
+    return claimOf(f, revision.claimFormat);
   } catch {
     return null;
   }
 };
 
 /** The EIP's static constraints. Returns every violation, in frame order. */
-export function validateFrameTx(tx: FrameTx): string[] {
+export function validateFrameTx(tx: FrameTx, revision: Revision): string[] {
   const errors: string[] = [];
   const push = (e: string) => errors.push(e);
 
@@ -61,10 +64,13 @@ export function validateFrameTx(tx: FrameTx): string[] {
       if (i !== 0 && tx.frames[i - 1].mode !== Mode.PROOF) push(`${at}: PROOF frames must lead the frame list`);
       if (f.flags !== 0) push(`${at}: a PROOF frame's flags must be zero`);
       if (f.stateGas !== 0n) push(`${at}: a PROOF frame's limits.state must be zero`);
-      try {
-        claimLength(f.data);
-      } catch (e) {
-        push(`${at}: ${(e as Error).message}`);
+      if (byteLength(f.data) < 64) push(`${at}: a PROOF frame's data must carry a claim`);
+      else if (revision.claimFormat === 'length-prefixed') {
+        try {
+          claimLength(f.data);
+        } catch (e) {
+          push(`${at}: ${(e as Error).message}`);
+        }
       }
     } else {
       if (f.flags & ~(APPROVE_SCOPE_MASK | ATOMIC_BATCH_FLAG)) push(`${at}: reserved flag bits set`);
@@ -85,15 +91,17 @@ export function validateFrameTx(tx: FrameTx): string[] {
 }
 
 /** What the migration transaction must contain, beyond the static constraints. */
-export function validateMigration(tx: FrameTx, opts: { delegate: Hex; pk: Hex }): string[] {
-  const errors = validateFrameTx(tx);
+export function validateMigration(tx: FrameTx, opts: { revision: Revision; delegate: Hex; pk: Hex }): string[] {
+  const { revision } = opts;
+  const errors = validateFrameTx(tx, revision);
   const [p0, p1, verify, setDelegate, register] = tx.frames;
+  const pqClaim = revision.pqClaim(revision.storedKey(opts.pk));
 
   if (tx.frames.length !== 5) errors.push(`migration: expected 5 frames, got ${tx.frames.length}`);
-  if (p0?.mode !== Mode.PROOF || p0.target?.toLowerCase() !== '0x00000000000000000000000000000000000081a1') errors.push('migration: frame 0 must be the secp256k1 PROOF frame');
-  if (p1?.mode !== Mode.PROOF || p1.target?.toLowerCase() !== '0x00000000000000000000000000000000000081a3') errors.push('migration: frame 1 must be the leanSPHINCS PROOF frame');
-  if (claimOrNull(p0)?.toLowerCase() !== k1Claim(tx.sender).toLowerCase()) errors.push('migration: the k1 claim must name tx.sender');
-  if (claimOrNull(p1)?.toLowerCase() !== pqClaim(opts.pk).toLowerCase()) errors.push('migration: the pq claim must name the new public key');
+  if (p0?.mode !== Mode.PROOF || !same(p0.target, '0x00000000000000000000000000000000000081a1')) errors.push('migration: frame 0 must be the secp256k1 PROOF frame');
+  if (p1?.mode !== Mode.PROOF || !same(p1.target, '0x00000000000000000000000000000000000081a3')) errors.push('migration: frame 1 must be the leanSPHINCS PROOF frame');
+  if (claimOrNull(p0, revision)?.toLowerCase() !== revision.k1Claim(tx.sender).toLowerCase()) errors.push('migration: the k1 claim must name tx.sender');
+  if (claimOrNull(p1, revision)?.toLowerCase() !== pqClaim.toLowerCase()) errors.push('migration: the pq claim must name the new key');
   if (/^0x0*$/.test(opts.delegate)) errors.push('migration: the delegate must not be the zero address');
 
   if (verify?.mode !== Mode.VERIFY) errors.push('migration: frame 2 must be the VERIFY frame');
@@ -115,7 +123,7 @@ export function validateMigration(tx: FrameTx, opts: { delegate: Hex; pk: Hex })
   if (register?.mode !== Mode.SENDER) errors.push('migration: frame 4 must be the register SENDER frame');
   else {
     if (!same(register.target, tx.sender)) errors.push('migration: the register frame must target tx.sender');
-    if (register.data.toLowerCase() !== concat([Selector.register, opts.pk]).toLowerCase()) errors.push('migration: the register frame must call register(pk)');
+    if (register.data.toLowerCase() !== revision.registerCalldata(opts.pk).toLowerCase()) errors.push('migration: the register frame must call register with the new key');
     if (register.flags !== 0) errors.push('migration: the register frame carries no flags of its own');
   }
   return errors;
@@ -126,16 +134,18 @@ export function validateMigration(tx: FrameTx, opts: { delegate: Hex; pk: Hex })
  * frame is optional: an account that has re-delegated to a leanSPHINCS-only implementation runs on
  * one claim, and a transaction that still carries the k1 frame would simply be ignored by it.
  */
-export function validateHybrid(tx: FrameTx, opts: { pk: Hex; calls: number }): string[] {
-  const errors = validateFrameTx(tx);
+export function validateHybrid(tx: FrameTx, opts: { revision: Revision; pk: Hex; calls: number }): string[] {
+  const { revision } = opts;
+  const errors = validateFrameTx(tx, revision);
   const proofs = tx.frames.filter((f) => f.mode === Mode.PROOF);
   const rest = tx.frames.slice(proofs.length);
+  const pqClaim = revision.pqClaim(revision.storedKey(opts.pk));
 
   if (proofs.length < 1 || proofs.length > 2) errors.push(`hybrid: expected 1 or 2 PROOF frames, got ${proofs.length}`);
-  if (claimOrNull(proofs[proofs.length - 1])?.toLowerCase() !== pqClaim(opts.pk).toLowerCase()) {
+  if (claimOrNull(proofs[proofs.length - 1], revision)?.toLowerCase() !== pqClaim.toLowerCase()) {
     errors.push('hybrid: the last PROOF frame must claim the registered key');
   }
-  if (proofs.length === 2 && claimOrNull(proofs[0])?.toLowerCase() !== k1Claim(tx.sender).toLowerCase()) {
+  if (proofs.length === 2 && claimOrNull(proofs[0], revision)?.toLowerCase() !== revision.k1Claim(tx.sender).toLowerCase()) {
     errors.push('hybrid: the first PROOF frame must claim the account');
   }
   if (rest.length !== opts.calls + 1) errors.push(`hybrid: expected ${opts.calls + 1} frames after the proofs, got ${rest.length}`);
@@ -146,13 +156,16 @@ export function validateHybrid(tx: FrameTx, opts: { pk: Hex; calls: number }): s
 }
 
 /** Every claim a transaction proves, as `verifier -> [claim]`. */
-export function claimsOf(tx: FrameTx): Map<string, Hex[]> {
+export function claimsOf(tx: FrameTx, revision: Revision): Map<string, Hex[]> {
   const out = new Map<string, Hex[]>();
   for (const f of tx.frames) {
     if (f.mode !== Mode.PROOF) continue;
     const list = out.get((f.target ?? '').toLowerCase()) ?? [];
-    list.push(claimOf(f));
+    list.push(claimOf(f, revision.claimFormat));
     out.set((f.target ?? '').toLowerCase(), list);
   }
   return out;
 }
+
+/** The calldata of a call, for the tests that build frames by hand. */
+export const calldata = (selector: Hex, arg: Hex): Hex => concat([selector, arg]);

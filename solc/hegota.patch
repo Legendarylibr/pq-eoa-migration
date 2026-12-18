@@ -1,0 +1,298 @@
+diff --git a/libevmasm/Instruction.cpp b/libevmasm/Instruction.cpp
+index 4c75364..408e4b5 100644
+--- a/libevmasm/Instruction.cpp
++++ b/libevmasm/Instruction.cpp
+@@ -170,12 +170,13 @@ std::map<std::string, Instruction, std::less<>> const solidity::evmasm::c_instru
+ 	{ "LOG2", Instruction::LOG2 },
+ 	{ "LOG3", Instruction::LOG3 },
+ 	{ "LOG4", Instruction::LOG4 },
++	{ "SETSELFDELEGATE", Instruction::SETSELFDELEGATE },
+ 	{ "APPROVE", Instruction::APPROVE },
+ 	{ "TXPARAM", Instruction::TXPARAM },
+ 	{ "FRAMEDATALOAD", Instruction::FRAMEDATALOAD },
+ 	{ "FRAMEDATACOPY", Instruction::FRAMEDATACOPY },
+ 	{ "FRAMEPARAM", Instruction::FRAMEPARAM },
+-	{ "SIGPARAM", Instruction::SIGPARAM },
++	{ "HASCLAIM", Instruction::HASCLAIM },
+ 	{ "SIGDATACOPY", Instruction::SIGDATACOPY },
+ 	{ "TXTRACE", Instruction::TXTRACE },
+ 	{ "EVENTDATACOPY", Instruction::EVENTDATACOPY },
+@@ -335,12 +336,14 @@ static std::map<Instruction, InstructionInfo> const c_instructionInfo =
+ 	{Instruction::LOG2,           {"LOG2",            0,  4,   0,  true,       Tier::Special}},
+ 	{Instruction::LOG3,           {"LOG3",            0,  5,   0,  true,       Tier::Special}},
+ 	{Instruction::LOG4,           {"LOG4",            0,  6,   0,  true,       Tier::Special}},
++	// EIP-7851 charges 100 plus 9,000 when the delegation changes; the tier covers the fixed part.
++	{Instruction::SETSELFDELEGATE, {"SETSELFDELEGATE", 0,  1,   0,  true,       Tier::WarmAccess}},
+ 	{Instruction::APPROVE,        {"APPROVE",         0,  3,   0,  true,       Tier::Zero}},
+ 	{Instruction::TXPARAM,        {"TXPARAM",         0,  1,   1,  false,      Tier::Base}},
+ 	{Instruction::FRAMEDATALOAD,  {"FRAMEDATALOAD",   0,  2,   1,  false,      Tier::VeryLow}},
+ 	{Instruction::FRAMEDATACOPY,  {"FRAMEDATACOPY",   0,  4,   0,  true,       Tier::VeryLow}},
+ 	{Instruction::FRAMEPARAM,     {"FRAMEPARAM",      0,  2,   1,  false,      Tier::Base}},
+-	{Instruction::SIGPARAM,       {"SIGPARAM",        0,  2,   1,  false,      Tier::Base}},
++	{Instruction::HASCLAIM,       {"HASCLAIM",        0,  3,   1,  false,      Tier::VeryLow}},
+ 	{Instruction::SIGDATACOPY,    {"SIGDATACOPY",     0,  4,   0,  true,       Tier::VeryLow}},
+ 	{Instruction::TXTRACE,        {"TXTRACE",         0,  2,   1,  true,       Tier::WarmAccess}},
+ 	{Instruction::EVENTDATACOPY,  {"EVENTDATACOPY",   0,  4,   0,  true,       Tier::VeryLow}},
+diff --git a/libevmasm/Instruction.h b/libevmasm/Instruction.h
+index 8f3a0b7..fd9cdd5 100644
+--- a/libevmasm/Instruction.h
++++ b/libevmasm/Instruction.h
+@@ -185,13 +185,15 @@ enum class Instruction: uint8_t
+ 	LOG3,                     ///< Makes a log entry; 3 topics.
+ 	LOG4,                     ///< Makes a log entry; 4 topics.
+ 
++	SETSELFDELEGATE = 0xa7,   ///< EIP-7851: record the delegation 0xef0101 || delegate for this account, then end the call frame (delegate)
++
+ 	APPROVE = 0xaa,           ///< EIP-8141: approve transaction parameters (offset, length, scope)
+ 	TXPARAM = 0xb0,           ///< EIP-8141: get transaction parameter (param → value)
+ 	FRAMEDATALOAD = 0xb1,     ///< EIP-8141: load data from call frame (offset, frameIndex → data)
+ 	FRAMEDATACOPY = 0xb2,     ///< EIP-8141: copy frame data to memory (memOffset, dataOffset, length, frameIndex)
+ 	FRAMEPARAM = 0xb3,        ///< EIP-8141: get frame parameter (frameIndex, param → value)
+-	SIGPARAM = 0xb4,          ///< EIP-8141: get signature parameter (signatureIndex, param → value)
+-	SIGDATACOPY = 0xb5,       ///< EIP-8141: copy signature data to memory (memOffset, dataOffset, length, signatureIndex)
++	HASCLAIM = 0xb4,          ///< EIP-8141: test whether the transaction proves a claim (verifier, key, msg → 0 or 1)
++	SIGDATACOPY = 0xb5,       ///< Older EIP-8141 draft only, disabled (see EVMVersion::hasOpcode): copy signature data to memory (memOffset, dataOffset, length, signatureIndex)
+ 	TXTRACE = 0xb6,           ///< EIP-7906: get transaction state diff or event parameter (param, in2 → value)
+ 	EVENTDATACOPY = 0xb7,     ///< EIP-7906: copy event data to memory (eventIndex, memOffset, dataOffset, length)
+ 
+diff --git a/libevmasm/SemanticInformation.cpp b/libevmasm/SemanticInformation.cpp
+index 83887cb..9c0b785 100644
+--- a/libevmasm/SemanticInformation.cpp
++++ b/libevmasm/SemanticInformation.cpp
+@@ -296,6 +296,7 @@ bool SemanticInformation::altersControlFlow(AssemblyItem const& _item)
+ 	case Instruction::INVALID:
+ 	case Instruction::REVERT:
+ 	case Instruction::APPROVE:
++	case Instruction::SETSELFDELEGATE: // ends the call frame like RETURN(0, 0)
+ 		return true;
+ 	default:
+ 		return false;
+@@ -319,6 +320,7 @@ bool SemanticInformation::terminatesControlFlow(Instruction _instruction)
+ 	case Instruction::INVALID:
+ 	case Instruction::REVERT:
+ 	case Instruction::APPROVE:
++	case Instruction::SETSELFDELEGATE: // ends the call frame like RETURN(0, 0)
+ 		return true;
+ 	default:
+ 		return false;
+@@ -545,6 +547,7 @@ SemanticInformation::Effect SemanticInformation::otherState(Instruction _instruc
+ 	case Instruction::SELFDESTRUCT:
+ 	case Instruction::STATICCALL: // because it can affect returndatasize
+ 	case Instruction::APPROVE: // mutates transaction-scoped approval state, sender nonce, and balance
++	case Instruction::SETSELFDELEGATE: // records a pending change of this account's code
+ 		// Strictly speaking, log0, .., log4 writes to the state, but the EVM cannot read it, so they
+ 		// are just marked as having 'other side effects.'
+ 		return SemanticInformation::Write;
+@@ -604,7 +607,7 @@ bool SemanticInformation::invalidInPureFunctions(Instruction _instruction)
+ 	case Instruction::FRAMEPARAM:
+ 	case Instruction::FRAMEDATALOAD:
+ 	case Instruction::FRAMEDATACOPY:
+-	case Instruction::SIGPARAM:
++	case Instruction::HASCLAIM:
+ 	case Instruction::SIGDATACOPY:
+ 	case Instruction::TXTRACE:
+ 	case Instruction::EVENTDATACOPY:
+@@ -635,6 +638,7 @@ bool SemanticInformation::invalidInViewFunctions(Instruction _instruction)
+ 	case Instruction::CREATE2:
+ 	case Instruction::SELFDESTRUCT:
+ 	case Instruction::APPROVE:
++	case Instruction::SETSELFDELEGATE:
+ 		return true;
+ 	default:
+ 		break;
+diff --git a/liblangutil/EVMVersion.cpp b/liblangutil/EVMVersion.cpp
+index b346291..f3cc5c4 100644
+--- a/liblangutil/EVMVersion.cpp
++++ b/liblangutil/EVMVersion.cpp
+@@ -68,9 +68,15 @@ bool EVMVersion::hasOpcode(Instruction _opcode) const
+ 	case Instruction::FRAMEDATALOAD:
+ 	case Instruction::FRAMEDATACOPY:
+ 	case Instruction::FRAMEPARAM:
+-	case Instruction::SIGPARAM:
+-	case Instruction::SIGDATACOPY:
++	case Instruction::HASCLAIM:
+ 		return hasEIP8141Opcodes();
++	// 0xb5 (SIGDATACOPY) belonged to an older EIP-8141 draft. The current text, which hegota-devnet-0
++	// runs, has no such opcode.
++	case Instruction::SIGDATACOPY:
++		return false;
++	// EIP-7851 opcode
++	case Instruction::SETSELFDELEGATE:
++		return hasEIP7851Opcodes();
+ 	// EIP-7906 opcodes
+ 	case Instruction::TXTRACE:
+ 	case Instruction::EVENTDATACOPY:
+diff --git a/liblangutil/EVMVersion.h b/liblangutil/EVMVersion.h
+index ba1eee7..11ae167 100644
+--- a/liblangutil/EVMVersion.h
++++ b/liblangutil/EVMVersion.h
+@@ -87,6 +87,15 @@ public:
+ 		return copy;
+ 	}
+ 
++	/// Returns a copy of this version with the EIP-7851 (Code-Controlled EOA Delegation) opcode enabled.
++	/// Like EIP-8141, it is a draft EIP exposed as an orthogonal opt-in flag.
++	constexpr EVMVersion withEIP7851() const noexcept
++	{
++		EVMVersion copy = *this;
++		copy.m_eip7851Enabled = true;
++		return copy;
++	}
++
+ 	static auto constexpr allVersions() {
+ 		return std::array{
+ 			homestead(),
+@@ -121,13 +130,19 @@ public:
+ 		// The suffixes are accepted in the order name() renders them. "+eip7906" implies
+ 		// "+eip8141", so the latter may be omitted.
+ 		bool const eip7906 = stripSuffix("+eip7906");
++		bool const eip7851 = stripSuffix("+eip7851");
+ 		bool const eip8141 = stripSuffix("+eip8141");
+ 		for (auto const& v: allVersions())
+ 			if (base == v.name())
+ 			{
++				EVMVersion result = v;
++				if (eip8141)
++					result = result.withEIP8141();
++				if (eip7851)
++					result = result.withEIP7851();
+ 				if (eip7906)
+-					return v.withEIP7906();
+-				return eip8141 ? v.withEIP8141() : v;
++					result = result.withEIP7906();
++				return result;
+ 			}
+ 		return std::nullopt;
+ 	}
+@@ -165,6 +180,8 @@ public:
+ 			util::unreachable();
+ 		if (m_eip8141Enabled)
+ 			base += "+eip8141";
++		if (m_eip7851Enabled)
++			base += "+eip7851";
+ 		if (m_eip7906Enabled)
+ 			base += "+eip7906";
+ 		return base;
+@@ -188,6 +205,7 @@ public:
+ 	bool supportsTransientStorage() const { return *this >= cancun(); }
+ 	bool hasSlotNum() const { return *this >= amsterdam(); }
+ 	bool hasEIP8141Opcodes() const { return m_eip8141Enabled; }
++	bool hasEIP7851Opcodes() const { return m_eip7851Enabled; }
+ 	bool hasEIP7906Opcodes() const { return m_eip7906Enabled; }
+ 	constexpr size_t reachableStackDepth() const { return 16; }
+ 
+@@ -222,6 +240,7 @@ private:
+ 
+ 	Version m_version = currentVersion;
+ 	bool m_eip8141Enabled = false;
++	bool m_eip7851Enabled = false;
+ 	bool m_eip7906Enabled = false;
+ };
+ 
+diff --git a/test/libevmasm/EIP8141.cpp b/test/libevmasm/EIP8141.cpp
+index 1799513..f585853 100644
+--- a/test/libevmasm/EIP8141.cpp
++++ b/test/libevmasm/EIP8141.cpp
+@@ -17,7 +17,7 @@
+ // SPDX-License-Identifier: GPL-3.0
+ /**
+  * Tests covering the EIP-8141 (Frame Transaction) opcode wiring:
+- * APPROVE, TXPARAM, FRAMEDATALOAD, FRAMEDATACOPY, FRAMEPARAM, SIGPARAM, SIGDATACOPY.
++ * APPROVE, TXPARAM, FRAMEDATALOAD, FRAMEDATACOPY, FRAMEPARAM, HASCLAIM.
+  */
+ 
+ #include <libevmasm/AssemblyItem.h>
+@@ -52,14 +52,13 @@ namespace
+ 		Tier tier;
+ 	};
+ 
+-	std::array<OpcodeSpec, 7> const c_eip8141Opcodes = {{
++	std::array<OpcodeSpec, 6> const c_eip8141Opcodes = {{
+ 		{Instruction::APPROVE,       "APPROVE",       0xaa, 3, 0, true,  Tier::Zero},
+ 		{Instruction::TXPARAM,       "TXPARAM",       0xb0, 1, 1, false, Tier::Base},
+ 		{Instruction::FRAMEDATALOAD, "FRAMEDATALOAD", 0xb1, 2, 1, false, Tier::VeryLow},
+ 		{Instruction::FRAMEDATACOPY, "FRAMEDATACOPY", 0xb2, 4, 0, true,  Tier::VeryLow},
+ 		{Instruction::FRAMEPARAM,    "FRAMEPARAM",    0xb3, 2, 1, false, Tier::Base},
+-		{Instruction::SIGPARAM,      "SIGPARAM",      0xb4, 2, 1, false, Tier::Base},
+-		{Instruction::SIGDATACOPY,   "SIGDATACOPY",   0xb5, 4, 0, true,  Tier::VeryLow},
++		{Instruction::HASCLAIM,      "HASCLAIM",      0xb4, 3, 1, false, Tier::VeryLow},
+ 	}};
+ 	/// Meters @a _instruction on a fresh gas meter after pushing @a _operands, bottom-most operand
+ 	/// first, and returns the total cost including the pushes. The items are kept alive for the
+@@ -195,11 +194,11 @@ BOOST_AUTO_TEST_CASE(flag_does_not_appear_in_all_versions)
+ 
+ BOOST_AUTO_TEST_CASE(static_gas_costs_match_spec)
+ {
+-	// EIP-8141 spec: TXPARAM = 2, FRAMEPARAM = 2, SIGPARAM = 2 (Base tier),
+-	// FRAMEDATALOAD = 3 (VeryLow).
++	// EIP-8141 spec: TXPARAM = 2, FRAMEPARAM = 2 (Base tier),
++	// FRAMEDATALOAD = 3, HASCLAIM = 3 (VeryLow).
+ 	BOOST_CHECK_EQUAL(GasMeter::runGas(Instruction::TXPARAM, EVMVersion::osaka().withEIP8141()), 2);
+ 	BOOST_CHECK_EQUAL(GasMeter::runGas(Instruction::FRAMEPARAM, EVMVersion::osaka().withEIP8141()), 2);
+-	BOOST_CHECK_EQUAL(GasMeter::runGas(Instruction::SIGPARAM, EVMVersion::osaka().withEIP8141()), 2);
++	BOOST_CHECK_EQUAL(GasMeter::runGas(Instruction::HASCLAIM, EVMVersion::osaka().withEIP8141()), 3);
+ 	BOOST_CHECK_EQUAL(GasMeter::runGas(Instruction::FRAMEDATALOAD, EVMVersion::osaka().withEIP8141()), 3);
+ 	// The copy instructions' static portion is 3; the dynamic portion (per-word + memory
+ 	// expansion) is covered by copy_instructions_priced_like_calldatacopy below.
+@@ -264,7 +263,7 @@ BOOST_AUTO_TEST_CASE(payload_readers_are_deterministic)
+ 	for (auto instruction: {
+ 		Instruction::FRAMEDATALOAD,
+ 		Instruction::FRAMEDATACOPY,
+-		Instruction::SIGPARAM,
++		Instruction::HASCLAIM,
+ 		Instruction::SIGDATACOPY,
+ 	})
+ 	{
+@@ -273,7 +272,7 @@ BOOST_AUTO_TEST_CASE(payload_readers_are_deterministic)
+ 	}
+ 	// The copy variants are still not movable, because they write to memory.
+ 	BOOST_CHECK(SemanticInformation::movable(Instruction::FRAMEDATALOAD));
+-	BOOST_CHECK(SemanticInformation::movable(Instruction::SIGPARAM));
++	BOOST_CHECK(SemanticInformation::movable(Instruction::HASCLAIM));
+ 	BOOST_CHECK(!SemanticInformation::movable(Instruction::FRAMEDATACOPY));
+ 	BOOST_CHECK(!SemanticInformation::movable(Instruction::SIGDATACOPY));
+ }
+@@ -291,7 +290,7 @@ BOOST_AUTO_TEST_CASE(read_opcodes_do_not_terminate)
+ 		Instruction::FRAMEDATALOAD,
+ 		Instruction::FRAMEDATACOPY,
+ 		Instruction::FRAMEPARAM,
+-		Instruction::SIGPARAM,
++		Instruction::HASCLAIM,
+ 		Instruction::SIGDATACOPY,
+ 	})
+ 	{
+@@ -309,7 +308,7 @@ BOOST_AUTO_TEST_CASE(memory_effects)
+ 	BOOST_CHECK(SemanticInformation::memory(Instruction::TXPARAM) == SemanticInformation::None);
+ 	BOOST_CHECK(SemanticInformation::memory(Instruction::FRAMEPARAM) == SemanticInformation::None);
+ 	BOOST_CHECK(SemanticInformation::memory(Instruction::FRAMEDATALOAD) == SemanticInformation::None);
+-	BOOST_CHECK(SemanticInformation::memory(Instruction::SIGPARAM) == SemanticInformation::None);
++	BOOST_CHECK(SemanticInformation::memory(Instruction::HASCLAIM) == SemanticInformation::None);
+ }
+ 
+ BOOST_AUTO_TEST_CASE(approve_classified_as_state_writer)
+@@ -323,7 +322,7 @@ BOOST_AUTO_TEST_CASE(view_pure_function_restrictions)
+ 	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::FRAMEPARAM));
+ 	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::FRAMEDATALOAD));
+ 	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::FRAMEDATACOPY));
+-	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::SIGPARAM));
++	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::HASCLAIM));
+ 	BOOST_CHECK(SemanticInformation::invalidInPureFunctions(Instruction::SIGDATACOPY));
+ 	BOOST_CHECK(SemanticInformation::invalidInViewFunctions(Instruction::APPROVE));
+ }
+diff --git a/test/tools/yulInterpreter/EVMInstructionInterpreter.cpp b/test/tools/yulInterpreter/EVMInstructionInterpreter.cpp
+index c855ab6..a38b064 100644
+--- a/test/tools/yulInterpreter/EVMInstructionInterpreter.cpp
++++ b/test/tools/yulInterpreter/EVMInstructionInterpreter.cpp
+@@ -496,9 +496,11 @@ u256 EVMInstructionInterpreter::eval(
+ 	case Instruction::FRAMEDATALOAD:
+ 	case Instruction::FRAMEDATACOPY:
+ 	case Instruction::FRAMEPARAM:
+-	case Instruction::SIGPARAM:
++	case Instruction::HASCLAIM:
+ 	case Instruction::SIGDATACOPY:
+ 		solUnimplemented("EIP-8141 not yet supported by Yul interpreter.");
++	case Instruction::SETSELFDELEGATE:
++		solUnimplemented("EIP-7851 not yet supported by Yul interpreter.");
+ 	case Instruction::TXTRACE:
+ 	case Instruction::EVENTDATACOPY:
+ 		solUnimplemented("EIP-7906 not yet supported by Yul interpreter.");

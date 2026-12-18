@@ -3,7 +3,7 @@
  * that requires both a secp256k1 claim and a leanSPHINCS claim before it approves anything.
  *
  *   frame 0  PROOF  SECP256K1_VERIFIER    k1 claim for the account (address)  + v || r || s
- *   frame 1  PROOF  LEANSPHINCS_VERIFIER  pq claim for the registered key     + leanSPHINCS signature
+ *   frame 1  PROOF  LEANSPHINCS_VERIFIER  pq claim for the registered key     + the proof
  *   frame 2  VERIFY the account           empty data, scope 3
  *   frame 3+ SENDER the calls
  *
@@ -14,21 +14,23 @@
  */
 import { concat, type Hex } from 'viem';
 import { Mode, Scope, type Frame, type FrameTx } from './frametx.ts';
-import { k1ProofFrame, pqProofFrame, Selector } from './claims.ts';
+import { Selector } from './claims.ts';
+import type { Revision } from './revision.ts';
 import type { Fees } from './migrate.ts';
 
 export type Call = { target: Hex; value?: bigint; data: Hex };
 
 export type HybridParams = {
+  revision: Revision;
   chainId: bigint;
   nonce: bigint;
   /** The account. It sends the transaction, pays for it and holds the assets. */
   sender: Hex;
-  /** The registered leanSPHINCS public key, 40 bytes. */
+  /** The leanSPHINCS public key the account registered. */
   pk: Hex;
   /** `v || r || s` by the old ECDSA key. Omit after the account has dropped the secp256k1 half. */
   k1Proof?: Hex;
-  pqProof: Hex;
+  pqSignature: Hex;
   calls: Call[];
   fees: Fees;
   limits?: { verify?: bigint; call?: bigint; state?: bigint };
@@ -53,8 +55,8 @@ export function buildHybridTx(p: HybridParams): FrameTx {
     nonce: p.nonce,
     sender: p.sender,
     frames: [
-      ...(p.k1Proof ? [k1ProofFrame(p.sender, p.k1Proof)] : []),
-      pqProofFrame(p.pk, p.pqProof),
+      ...(p.k1Proof ? [p.revision.k1ProofFrame(p.sender, p.k1Proof)] : []),
+      p.revision.pqProofFrame(p.pk, p.pqSignature),
       { mode: Mode.VERIFY, flags: Scope.EXECUTION_AND_PAYMENT, target: p.sender, gas: verify, stateGas: state, value: 0n, data: '0x' },
       ...senderFrames,
     ],

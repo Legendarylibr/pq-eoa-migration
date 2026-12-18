@@ -2,13 +2,14 @@
   "name": "pq-eoa-migration",
   "private": true,
   "type": "module",
-  "description": "In-place ECDSA -> post-quantum migration for existing Ethereum accounts: EIP-8141 frame transactions, EIP-7851 set-delegate, hybrid secp256k1 AND leanSPHINCS auth",
+  "description": "In-place ECDSA -> post-quantum migration for existing Ethereum accounts: EIP-8141 frame transactions, EIP-7851 set-delegate, hybrid secp256k1 AND leanSPHINCS authorization",
   "license": "MIT",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "compile:devnet": "./bin/solc --evm-version osaka+eip8141+eip7851 --via-ir --optimize --no-cbor-metadata --bin --bin-runtime contracts/devnet/PQAccountLogic.sol contracts/devnet/PQOnlyAccountLogic.sol"
   },
   "dependencies": {
     "viem": "^2.57.10"

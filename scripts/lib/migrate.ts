@@ -3,25 +3,22 @@
  * in place, in one frame transaction signed by the old key for the last time.
  *
  *   frame 0  PROOF  SECP256K1_VERIFIER    k1 claim for tx.sender      + v || r || s
- *   frame 1  PROOF  LEANSPHINCS_VERIFIER  pq claim for the new key    + leanSPHINCS signature
+ *   frame 1  PROOF  LEANSPHINCS_VERIFIER  pq claim for the new key    + the proof
  *   frame 2  VERIFY default code          empty data, scope 3         approves execution + payment
  *   frame 3  SENDER set-delegate          ATOMIC_BATCH_FLAG           writes 0xef0101 || delegate
- *   frame 4  SENDER register(pk)          the account calls itself    stores pk in the account
+ *   frame 4  SENDER register(pk)          the account calls itself    stores the key in the account
  *
  * Frames 3 and 4 are one atomic batch. The delegation write lands when frame 3 ends, so frame 4
  * already runs the delegate's code. If either frame fails, both revert and the account keeps its
  * ECDSA authority. The nonce is bumped and gas is paid outside the batch, so a failed attempt costs
  * gas and can be retried.
+ *
+ * The claim layout and the proof that carries the public key depend on the revision: see
+ * `revision.ts`. The frame list is the same for both.
  */
 import { concat, type Hex } from 'viem';
-import {
-  ATOMIC_BATCH_FLAG,
-  Mode,
-  Scope,
-  SET_DELEGATE_SELECTOR,
-  type FrameTx,
-} from './frametx.ts';
-import { k1ProofFrame, pqProofFrame, Selector } from './claims.ts';
+import { ATOMIC_BATCH_FLAG, Mode, Scope, SET_DELEGATE_SELECTOR, type FrameTx } from './frametx.ts';
+import type { Revision } from './revision.ts';
 
 export type Fees = { maxFee: bigint; maxPriorityFee: bigint };
 
@@ -40,26 +37,22 @@ export const DEFAULT_LIMITS: Limits = {
 };
 
 export type MigrationParams = {
+  revision: Revision;
   chainId: bigint;
   nonce: bigint;
   /** The existing account, and the only address that ever holds the assets. */
   sender: Hex;
   /** The implementation the account delegates to: PQAccountLogic. */
   delegate: Hex;
-  /** The new leanSPHINCS public key, 40 bytes. */
+  /** The new leanSPHINCS public key. */
   pk: Hex;
-  /** `v || r || s` over the 32-byte signature hash, by the old ECDSA key. */
+  /** `v || r || s` over the signature hash, by the old ECDSA key. */
   k1Proof: Hex;
-  /** The leanSPHINCS signature over the 40-byte signature hash, by the new key. */
-  pqProof: Hex;
+  /** The leanSPHINCS signature over the signature hash, by the new key. */
+  pqSignature: Hex;
   fees: Fees;
   limits?: Partial<Limits>;
 };
-
-/** The calldata of the account's one-shot `register(bytes pk)`. */
-export function registerCalldata(pk: Hex): Hex {
-  return concat([Selector.register, pk]);
-}
 
 export function buildMigrationTx(p: MigrationParams): FrameTx {
   const limits = { ...DEFAULT_LIMITS, ...p.limits };
@@ -69,8 +62,8 @@ export function buildMigrationTx(p: MigrationParams): FrameTx {
     nonce: p.nonce,
     sender: p.sender,
     frames: [
-      k1ProofFrame(p.sender, p.k1Proof),
-      pqProofFrame(p.pk, p.pqProof),
+      p.revision.k1ProofFrame(p.sender, p.k1Proof),
+      p.revision.pqProofFrame(p.pk, p.pqSignature),
       {
         mode: Mode.VERIFY,
         flags: Scope.EXECUTION_AND_PAYMENT,
@@ -96,7 +89,7 @@ export function buildMigrationTx(p: MigrationParams): FrameTx {
         gas: limits.register,
         stateGas: limits.state,
         value: 0n,
-        data: registerCalldata(p.pk),
+        data: p.revision.registerCalldata(p.pk),
       },
     ],
     maxFee: p.fees.maxFee,
